@@ -63,6 +63,18 @@ def test_transcribe_passes_mode_specific_language(mode):
         assert "language" in sent_data, f"Mode {mode} did not forward `language`"
 
 
+def test_transcribe_forwards_custom_timeout():
+    with patch("cream_typer.transcriber.requests.post") as mock_post:
+        resp = MagicMock()
+        resp.json.return_value = {"text": "ok"}
+        resp.raise_for_status = MagicMock()
+        mock_post.return_value = resp
+
+        transcribe(_wav_bytes(), mode="ru", timeout=313)
+
+        assert mock_post.call_args.kwargs["timeout"] == 313
+
+
 def test_is_alive_returns_false_on_connection_error():
     with patch("cream_typer.transcriber.requests.get") as mock_get:
         mock_get.side_effect = requests.exceptions.ConnectionError()

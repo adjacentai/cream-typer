@@ -10,8 +10,9 @@ Platform-specific adapters (hotkey, paste, tray) live in cream_typer.backend.
 import threading
 import time
 
+from . import history
 from .backend import HotkeyListener, Paster, Tray
-from .config import DEFAULT_MODE, MENU_MODES, MODE_LABELS
+from .config import CHANNELS, DEFAULT_MODE, MENU_MODES, MODE_LABELS, SAMPLE_RATE, WHISPER_TIMEOUT
 from .recorder import AudioRecorder
 from .transcriber import is_alive, transcribe
 
@@ -28,6 +29,7 @@ class VoiceTyper:
             modes=[(code, MODE_LABELS[code]) for code in MENU_MODES],
             current_mode=self._mode,
             on_mode_select=self._on_mode_select,
+            on_open_history=history.reveal,
         )
 
         # Hotkey listener is blocking — runs in its own thread.
@@ -65,11 +67,16 @@ class VoiceTyper:
                 self._tray.set_title("🎙")
                 return
 
+            audio_sec = len(wav) / (2 * CHANNELS * SAMPLE_RATE)  # 16-bit PCM
+
             t0 = time.time()
-            text, err = transcribe(wav, mode=self._mode)
+            # Timeout grows with the clip: the fixed default is fine for a sentence,
+            # not for a five-minute dictation.
+            text, err = transcribe(wav, mode=self._mode, timeout=WHISPER_TIMEOUT + audio_sec)
             dur = time.time() - t0
 
             if err:
+                history.append_error(err, mode=self._mode, audio_sec=audio_sec)
                 self._tray.set_status(f"⚠️ {err[:60]}")
                 self._tray.set_title("⚠️")
                 return
@@ -78,6 +85,8 @@ class VoiceTyper:
                 self._tray.set_title("🎙")
                 return
 
+            # Log first, paste second: a Cmd+V that lands nowhere must never lose text.
+            history.append(text, mode=self._mode, audio_sec=audio_sec, took_sec=dur)
             self._paster.paste_text(text)
             preview = text[:40] + ("…" if len(text) > 40 else "")
             self._tray.set_status(f"✓ ({dur:.1f}s) {preview}")
@@ -94,7 +103,7 @@ class VoiceTyper:
     def _check_whisper(self) -> None:
         time.sleep(0.5)
         if not is_alive():
-            self._tray.set_status("⚠️ Whisper not running — `make whisper`")
+            self._tray.set_status("⚠️ Whisper not running — `make whisper-start`")
             self._tray.set_title("⚠️")
 
 

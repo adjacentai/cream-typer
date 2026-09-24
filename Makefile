@@ -1,56 +1,105 @@
-.PHONY: setup install venv whisper-build whisper-model whisper run lint fmt test clean distclean
+# ─────────────────────────────────────────────────────────────────────────────
+#  Cream Typer
+#
+#    make            ← the one command. Brings whisper-server up if it isn't,
+#                      launches the app. Quit the app (tray → Quit, or Ctrl+C)
+#                      and the server it started goes down with it.
+#    make setup      first-time install (venv + deps + whisper.cpp + model)
+#    make help       everything else
+#
+#  Keep the model warm between app restarts:   KEEP_WHISPER=1 make
+#  …or always, across reboots (launchd):       make service-install
+# ─────────────────────────────────────────────────────────────────────────────
+SHELL := /bin/bash
+.DEFAULT_GOAL := run
 
-# ── Config ──────────────────────────────────────────────────────────────────
-# Override any of these via env; defaults install everything into vendor/.
+# ── Config — override via env or `make VAR=value` ───────────────────────────
 WHISPER_DIR        ?= vendor/whisper.cpp
 WHISPER_REPO       ?= https://github.com/ggerganov/whisper.cpp.git
 WHISPER_SERVER     ?= $(WHISPER_DIR)/build/bin/whisper-server
 WHISPER_MODEL_NAME ?= large-v3-turbo-q5_0
 WHISPER_MODEL      ?= $(WHISPER_DIR)/models/ggml-$(WHISPER_MODEL_NAME).bin
+WHISPER_HOST       ?= 127.0.0.1
 WHISPER_PORT       ?= 8080
 WHISPER_LANG       ?= en
+WHISPER_ARGS       ?=
+KEEP_WHISPER       ?= 0
+RUN_DIR            ?= .run
+APP_CMD            ?= python -m cream_typer
+
+# The lifecycle script and the app both read these from the environment, so a
+# `make WHISPER_PORT=9000` moves the server *and* the client together.
+export WHISPER_DIR WHISPER_SERVER WHISPER_MODEL WHISPER_HOST WHISPER_PORT WHISPER_LANG WHISPER_ARGS KEEP_WHISPER RUN_DIR
 
 PY = . venv/bin/activate &&
+WS = scripts/whisper_server.sh
 
-# ── User-facing targets ─────────────────────────────────────────────────────
+.PHONY: run app whisper whisper-start whisper-stop whisper-restart status logs doctor help \
+        service-install service-uninstall setup install venv whisper-build whisper-model \
+        lint fmt test clean distclean _venv
 
-# One-shot install: venv + python deps + whisper.cpp + model.
-setup: install whisper-build whisper-model
+##@ Daily use
+run: _venv ## Start whisper-server if needed, then the app; quitting the app stops the server (default)
+	@$(WS) ensure
+	@trap '$(WS) release' EXIT; $(PY) $(APP_CMD)
+
+app: _venv ## The app only — assumes whisper-server is already up
+	@$(PY) $(APP_CMD)
+
+whisper: ## whisper-server in the foreground (Ctrl+C stops it)
+	@$(WS) run
+
+whisper-start: ## whisper-server in the background; stays up until whisper-stop
+	@$(WS) start && $(WS) wait
+
+whisper-stop: ## Stop the background whisper-server
+	@$(WS) stop
+
+whisper-restart: ## Restart the background whisper-server
+	@$(WS) restart
+
+status: ## What's running right now?
+	@$(WS) status || true
+	@pgrep -f '(^|/)python[0-9.]* -m cream_typer$$|/bin/cream-typer$$' >/dev/null \
+		&& echo "● cream_typer app running (pid $$(pgrep -f '(^|/)python[0-9.]* -m cream_typer$$|/bin/cream-typer$$' | head -n 1))" \
+		|| echo "○ cream_typer app not running"
+
+logs: ## Tail the whisper-server log
+	@$(WS) logs
+
+doctor: ## Check tools, venv, whisper build, model, and what's running
+	@printf '%-10s %s\n' "python3:" "$$(command -v python3 >/dev/null && python3 --version || echo '❌ missing')"
+	@printf '%-10s %s\n' "cmake:"   "$$(command -v cmake || echo '❌ missing → brew install cmake')"
+	@printf '%-10s %s\n' "git:"     "$$(command -v git   || echo '❌ missing')"
+	@printf '%-10s %s\n' "venv:"    "$$(test -x venv/bin/python && echo '✓ venv/' || echo '❌ missing → make setup')"
+	@printf '%-10s %s\n' "package:" "$$(venv/bin/python -c 'import cream_typer as c; print("✓ cream_typer", c.__version__)' 2>/dev/null || echo '❌ not installed → make install')"
+	@printf '%-10s %s\n' "server:"  "$$(test -x '$(WHISPER_SERVER)' && echo '✓ $(WHISPER_SERVER)' || echo '❌ missing → make whisper-build')"
+	@printf '%-10s %s\n' "model:"   "$$(test -f '$(WHISPER_MODEL)'  && echo '✓ $(WHISPER_MODEL)'  || echo '❌ missing → make whisper-model')"
+	@$(MAKE) -s status
 	@echo ""
-	@echo "✅ Done. Next:"
-	@echo "   terminal 1:  make whisper"
-	@echo "   terminal 2:  make run"
+	@echo "macOS permissions (System Settings → Privacy & Security) — grant them to your terminal app:"
+	@echo "  Input Monitoring (Caps Lock)  ·  Microphone  ·  Accessibility (Cmd+V)"
+
+##@ Always-on (optional)
+service-install: ## launchd agent — whisper-server starts at login and restarts if it dies
+	@$(WS) install-service
+
+service-uninstall: ## Remove the launchd agent
+	@$(WS) uninstall-service
+
+##@ Install
+setup: install whisper-build whisper-model ## First-time install: venv + deps + whisper.cpp + model
+	@echo ""
+	@echo "✅ Done. From now on, just:   make"
 
 venv:
 	@test -d venv || python3 -m venv venv
 
-# Editable install with macOS- and dev-extras.
-install: venv
+install: venv ## Editable install with macOS- and dev-extras
 	$(PY) pip install -q --upgrade pip
 	$(PY) pip install -q -e '.[macos,dev]'
 
-run:
-	$(PY) python -m cream_typer
-
-whisper:
-	@test -x "$(WHISPER_SERVER)" || (echo "❌ whisper-server not built. Run: make whisper-build" && exit 1)
-	@test -f "$(WHISPER_MODEL)"  || (echo "❌ model not downloaded. Run: make whisper-model"  && exit 1)
-	$(WHISPER_SERVER) --model $(WHISPER_MODEL) --host 127.0.0.1 --port $(WHISPER_PORT) --language $(WHISPER_LANG)
-
-# ── Quality ─────────────────────────────────────────────────────────────────
-lint:
-	$(PY) ruff check .
-	$(PY) ruff format --check .
-
-fmt:
-	$(PY) ruff format .
-	$(PY) ruff check --fix .
-
-test:
-	$(PY) pytest
-
-# ── whisper.cpp: clone + build ──────────────────────────────────────────────
-whisper-build: $(WHISPER_SERVER)
+whisper-build: $(WHISPER_SERVER) ## Clone + build whisper.cpp (Metal on Apple Silicon)
 
 $(WHISPER_SERVER):
 	@if [ ! -d "$(WHISPER_DIR)/.git" ]; then \
@@ -62,8 +111,7 @@ $(WHISPER_SERVER):
 	cmake -B $(WHISPER_DIR)/build -S $(WHISPER_DIR) -DWHISPER_BUILD_SERVER=ON -DCMAKE_BUILD_TYPE=Release
 	cmake --build $(WHISPER_DIR)/build --target whisper-server -j
 
-# ── whisper.cpp: model ──────────────────────────────────────────────────────
-whisper-model: $(WHISPER_MODEL)
+whisper-model: $(WHISPER_MODEL) ## Download the ggml model (~550 MB)
 
 $(WHISPER_MODEL):
 	@if [ ! -d "$(WHISPER_DIR)" ]; then \
@@ -72,13 +120,35 @@ $(WHISPER_MODEL):
 	@echo "📥 Downloading model $(WHISPER_MODEL_NAME) (~550 MB)…"
 	cd $(WHISPER_DIR) && bash ./models/download-ggml-model.sh $(WHISPER_MODEL_NAME)
 
-# ── Cleanup ─────────────────────────────────────────────────────────────────
-clean:
+##@ Quality
+lint: ## ruff check + format check
+	$(PY) ruff check .
+	$(PY) ruff format --check .
+
+fmt: ## ruff format + autofix
+	$(PY) ruff format .
+	$(PY) ruff check --fix .
+
+test: ## pytest
+	$(PY) pytest
+
+##@ Cleanup
+clean: ## Remove caches and build artifacts
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 	find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true
 	find . -type d -name .ruff_cache -exec rm -rf {} + 2>/dev/null || true
-	rm -rf build dist *.egg-info src/*.egg-info
+	rm -rf build dist *.egg-info src/*.egg-info $(RUN_DIR)
 
-# Wipe everything, including venv and whisper.cpp.
-distclean: clean
+distclean: clean ## Wipe everything, including venv and whisper.cpp
 	rm -rf venv $(WHISPER_DIR)
+
+help: ## Show this help
+	@echo "Cream Typer — voice typing, locally on Apple Silicon.   Usage: make [target] [VAR=value]"
+	@awk 'BEGIN{FS=":.*##"} /^##@/{printf "\n\033[1m%s\033[0m\n", substr($$0,5)} /^[a-zA-Z0-9_-]+:.*##/{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
+	@echo ""
+	@echo "Variables:  WHISPER_PORT=$(WHISPER_PORT)  WHISPER_LANG=$(WHISPER_LANG)  WHISPER_MODEL_NAME=$(WHISPER_MODEL_NAME)  KEEP_WHISPER=$(KEEP_WHISPER)"
+	@echo "            WHISPER_ARGS='--threads 8'  WHISPER_DIR=~/code/whisper.cpp  (all overridable)"
+
+# ── internal ────────────────────────────────────────────────────────────────
+_venv:
+	@test -x venv/bin/python || { echo "❌ No venv yet — first-time install:   make setup"; exit 1; }

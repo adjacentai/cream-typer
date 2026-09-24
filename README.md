@@ -87,9 +87,9 @@ What `make setup` does:
 **Already have whisper.cpp installed elsewhere?** Override the paths via env (export them or pass them to make):
 
 ```bash
-WHISPER_DIR=~/code/whisper.cpp make whisper
+WHISPER_DIR=~/code/whisper.cpp make
 # or per-file:
-WHISPER_SERVER=/path/to/whisper-server WHISPER_MODEL=/path/to/ggml.bin make whisper
+WHISPER_SERVER=/path/to/whisper-server WHISPER_MODEL=/path/to/ggml.bin make
 ```
 
 Subtargets if something specific failed: `make install`, `make whisper-build`, `make whisper-model`. Full wipe — `make distclean`.
@@ -98,17 +98,24 @@ Subtargets if something specific failed: `make install`, `make whisper-build`, `
 
 ## Run
 
-In two terminals:
-
 ```bash
-# Terminal 1 — whisper server (run once, keep it up)
-make whisper
-
-# Terminal 2 — the app itself
-make run
+make
 ```
 
-A 🎙 icon appears in the menu bar. Press Caps Lock, speak, press again — text is pasted wherever the cursor is.
+That's the whole thing. `make` brings whisper-server up if it isn't already (a few seconds while the model loads onto the GPU), then launches the app. A 🎙 icon appears in the menu bar. Press Caps Lock, speak, press again — text is pasted wherever the cursor is.
+
+Quit the app (menu bar → Quit, or Ctrl+C) and the whisper-server that `make` started goes down with it. A server that was already running is left alone.
+
+| Want | Run |
+|---|---|
+| Keep the model warm between app restarts | `KEEP_WHISPER=1 make` — or `make whisper-start` once, then plain `make` any time |
+| whisper-server always on, even after a reboot | `make service-install` (launchd agent; `make service-uninstall` removes it) |
+| See what's running | `make status` · `make doctor` · `make logs` |
+| A paste didn't land, or you want an old dictation back | menu bar → **📜 History**. Every transcription is written to `transcripts.txt` in the project root *before* it's pasted (gitignored) |
+| Stop a background server | `make whisper-stop` |
+| Different port / model / server flags | `make WHISPER_PORT=9000` · `make WHISPER_MODEL_NAME=large-v3` · `make WHISPER_ARGS='--threads 8'` |
+
+`make help` lists every target. The server lifecycle lives in [scripts/whisper_server.sh](scripts/whisper_server.sh) if you'd rather drive it by hand.
 
 ---
 
@@ -149,6 +156,7 @@ cream_typer/
 │   ├── config.py          # constants and transcription modes
 │   ├── recorder.py        # sounddevice → WAV in memory (io.BytesIO)
 │   ├── transcriber.py     # HTTP client for the whisper.cpp server
+│   ├── history.py         # append-only transcript log, written before the paste
 │   └── backend/           # platform adapters (hotkey / paste / tray)
 │       ├── __init__.py    # dispatch by sys.platform
 │       ├── _base.py       # Protocol contracts for contributors
@@ -157,13 +165,14 @@ cream_typer/
 │       └── _linux.py      # pynput + pystray (X11)             🚧 TBD
 ├── tests/                 # pytest smoke + transcriber mocks
 ├── scripts/
-│   └── whisper_server.sh  # alternative to `make whisper`
+│   └── whisper_server.sh  # whisper-server lifecycle: start / stop / status / launchd (driven by the Makefile)
 ├── .github/
 │   ├── workflows/ci.yml   # lint + tests on macOS
 │   ├── ISSUE_TEMPLATE/    # bug / feature
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── pyproject.toml         # build / deps / ruff / pytest config
-├── Makefile               # setup / run / lint / fmt / test / whisper / distclean
+├── Makefile               # `make` runs everything · setup · status · doctor · service-install · lint · test
+├── transcripts.txt        # dictation history, written before every paste (gitignored)
 ├── CHANGELOG.md           # Keep a Changelog
 ├── CONTRIBUTING.md        # how to contribute
 └── LICENSE                # MIT
@@ -198,9 +207,10 @@ Everything lives in [src/config.py](src/config.py):
 ```python
 HOTKEY_KEYCODE = 57              # Caps Lock. 60=Right Shift, 61=Right Option, 54=Right Cmd
 SAMPLE_RATE    = 16000           # whisper.cpp expects 16 kHz
-WHISPER_URL    = "http://localhost:8080/inference"
+WHISPER_URL    = "http://127.0.0.1:8080/inference"  # or env WHISPER_URL / WHISPER_HOST / WHISPER_PORT
 DEFAULT_MODE   = "en"            # "en" / "ru" / "translate" / "uk" / ...
 MIN_RECORDING_SEC = 0.3          # shorter taps are ignored
+HISTORY_FILE   = "<project>/transcripts.txt"  # or env CREAM_TYPER_HISTORY; "" disables
 CLIPBOARD_RESTORE_DELAY = 0.15   # delay before the previous clipboard is restored
 ```
 
@@ -213,8 +223,8 @@ The whisper-server's default language lives in the [Makefile](Makefile) under `W
 | Symptom | Cause | Fix |
 |---|---|---|
 | Hotkey doesn't fire | No Input Monitoring permission | Settings → Privacy → Input Monitoring → Terminal |
-| Text isn't pasted | No Accessibility permission | Settings → Privacy → Accessibility → Terminal |
-| `⚠️ Whisper not running` in the menu | Server isn't up | `make whisper` in a separate terminal |
+| Text isn't pasted | No Accessibility permission, or the focused app ignored Cmd+V | Settings → Privacy → Accessibility → Terminal. The text itself is safe in menu bar → 📜 History |
+| `⚠️ Whisper not running` in the menu | Server isn't up | `make whisper-start` — or quit and launch with plain `make`, which starts it for you |
 | Empty transcription / `⚠️ Silence` | Too quiet, or shorter than `MIN_RECORDING_SEC` | Speak louder / hold the tap longer than 0.3s |
 | `⚠️ Too short` | Caps Lock tap shorter than `MIN_RECORDING_SEC` | Hold longer — this guards against accidental taps |
 | Double-fire on Shift+Caps | macOS clears AlphaShift on shift+caps | Already handled in [src/backend/_macos.py](src/backend/_macos.py) — events with Shift are ignored |

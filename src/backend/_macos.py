@@ -117,6 +117,12 @@ class Paster:
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, up)
 
 
+# ── Files ────────────────────────────────────────────────────────────────────
+def open_file(path: str) -> None:
+    """Open a file with its default app (TextEdit for .txt)."""
+    subprocess.run(["open", path], check=False)
+
+
 # ── Tray ─────────────────────────────────────────────────────────────────────
 class Tray:
     """Menu-bar tray via rumps. All modes live under the «🌍 Languages» submenu."""
@@ -126,6 +132,7 @@ class Tray:
         modes: list[tuple[str, str]],
         current_mode: str,
         on_mode_select: Callable[[str], None],
+        on_open_history: Callable[[], None] | None = None,
     ):
         self._current = current_mode
         self._on_mode_select = on_mode_select
@@ -144,7 +151,11 @@ class Tray:
         for code, _ in modes:
             lang_submenu.add(self._mode_items[code])
 
-        self._app.menu = [self._status, self._hint, None, lang_submenu, None]
+        items: list = [self._status, self._hint, None, lang_submenu]
+        if on_open_history is not None:
+            items.append(rumps.MenuItem("📜 History", callback=lambda _sender: on_open_history()))
+        items.append(None)
+        self._app.menu = items
 
     def _make_callback(self, code: str):
         def _cb(_sender):

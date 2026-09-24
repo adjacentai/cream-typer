@@ -7,9 +7,9 @@ Thanks for stopping by. PRs are welcome — from typo fixes to new platform back
 ```bash
 git clone https://github.com/adjacentai/cream-typer.git
 cd cream-typer
-make setup            # venv + python deps + whisper.cpp + model
-make whisper          # in a separate terminal
-make run              # in yet another terminal
+make setup            # venv + python deps + whisper.cpp + model (once)
+make                  # whisper-server + the app; quitting the app stops the server
+make help             # everything else (status, logs, doctor, service-install, …)
 ```
 
 ## Development

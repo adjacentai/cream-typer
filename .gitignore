@@ -50,6 +50,12 @@ venv.bak/
 # ── Vendored deps (whisper.cpp + downloaded model) ─────────────────────────
 vendor/
 
+# ── Runtime state (whisper-server pidfile + logs, see Makefile RUN_DIR) ────
+.run/
+
+# ── Personal data: the dictation history (config.HISTORY_FILE) ─────────────
+/transcripts.txt
+
 # ── Secrets / local config ─────────────────────────────────────────────────
 .env
 .env.*

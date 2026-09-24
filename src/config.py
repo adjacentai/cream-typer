@@ -1,5 +1,14 @@
 """Application constants. Tweak here — leave the other files alone."""
 
+import os
+from pathlib import Path
+
+# src/ is the package, its parent is the repo — for the editable install `make setup` does.
+# A regular `pip install` puts us under site-packages instead; then fall back to the home dir.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if not (PROJECT_ROOT / "pyproject.toml").exists():
+    PROJECT_ROOT = Path.home() / ".cream_typer"
+
 # ── Hotkey ───────────────────────────────────────────────────────────────────
 # Caps Lock is a stateful key (with the LED). 1st tap = start, 2nd tap = stop.
 HOTKEY_KEYCODE = 57  # Caps Lock
@@ -10,7 +19,12 @@ CHANNELS = 1
 CHUNK_SIZE = 1024
 
 # ── Whisper.cpp server ───────────────────────────────────────────────────────
-WHISPER_URL = "http://localhost:8080/inference"
+# The Makefile exports WHISPER_HOST / WHISPER_PORT, so `make WHISPER_PORT=9000`
+# moves the server and this client together. WHISPER_URL wins if set outright.
+WHISPER_URL = os.environ.get(
+    "WHISPER_URL",
+    f"http://{os.environ.get('WHISPER_HOST', '127.0.0.1')}:{os.environ.get('WHISPER_PORT', '8080')}/inference",
+)
 WHISPER_TIMEOUT = 30  # seconds
 
 # ── Transcription modes ──────────────────────────────────────────────────────
@@ -93,6 +107,14 @@ MENU_MODES = [
 ]
 
 DEFAULT_MODE = "en"
+
+# ── History ──────────────────────────────────────────────────────────────────
+# Every transcription is appended here *before* it is pasted, so a failed Cmd+V
+# (wrong window, missing Accessibility permission, an app that swallows the
+# paste) never loses text. Errors are logged too. Lives in the project root
+# (gitignored) so it's one click away in the editor; not in .run/, which
+# `make clean` wipes. Empty string disables it.
+HISTORY_FILE = os.environ.get("CREAM_TYPER_HISTORY", str(PROJECT_ROOT / "transcripts.txt"))
 
 # ── Behavior ─────────────────────────────────────────────────────────────────
 MIN_RECORDING_SEC = 0.3  # shorter recordings are ignored (guards against accidental taps)
