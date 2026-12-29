@@ -1,0 +1,6 @@
+(version 1)
+(allow default)
+; no IP traffic at all, localhost included; inherited by every child process
+(deny network-outbound (remote ip))
+(deny network-inbound (local ip))
+(deny network-bind (local ip))

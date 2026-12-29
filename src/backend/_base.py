@@ -39,7 +39,8 @@ class TrayBackend(Protocol):
         ...
 
 
-# Besides the three classes, every backend module exports one function:
+# Besides the three classes, every backend module exports KeyTyper (live typing for
+# the TinyASR engine: begin(), write(erase, text) -> bool, any thread) and one function:
 #
 #   def open_file(path: str) -> None
 #       Open a file with the platform's default application (used for the

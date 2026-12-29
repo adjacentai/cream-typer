@@ -30,7 +30,7 @@ CI runs all of these on every PR. To catch everything locally in one go — `mak
 
 ## Adding a new backend (Windows / Linux / etc.)
 
-1. Create `src/backend/_<platform>.py` with the three classes `HotkeyListener`, `Paster`, and `Tray`. The contract is in [src/backend/_base.py](src/backend/_base.py).
+1. Create `src/backend/_<platform>.py` with the classes `HotkeyListener`, `Paster`, `Tray`, and `KeyTyper`. The contract is in [src/backend/_base.py](src/backend/_base.py).
 2. Add a branch in [src/backend/__init__.py](src/backend/__init__.py).
 3. Add the optional dependencies to `pyproject.toml` (`[project.optional-dependencies]`).
 4. Document the setup in `docs/INSTALL_<PLATFORM>.md` (create one if it doesn't exist).

@@ -4,6 +4,7 @@
 #    make            ← the one command. Brings whisper-server up if it isn't,
 #                      launches the app. Quit the app (tray → Quit, or Ctrl+C)
 #                      and the server it started goes down with it.
+#    make run-tiny   the app on TinyASR: text at the cursor while you speak, network blocked
 #    make setup      first-time install (venv + deps + whisper.cpp + model)
 #    make help       everything else
 #
@@ -25,6 +26,9 @@ WHISPER_LANG       ?= en
 WHISPER_ARGS       ?=
 KEEP_WHISPER       ?= 0
 RUN_DIR            ?= .run
+TINY_DIR            = vendor/tiny
+TINY_HF            ?= https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models
+TINY_FILES          = $(TINY_DIR)/build/libtinyasr.dylib $(addprefix $(TINY_DIR)/models/,en-ru-uk.tzf silero_vad.onnx tinypar.tpar)
 APP_CMD            ?= python -m cream_typer
 
 # The lifecycle script and the app both read these from the environment, so a
@@ -33,8 +37,11 @@ export WHISPER_DIR WHISPER_SERVER WHISPER_MODEL WHISPER_HOST WHISPER_PORT WHISPE
 
 PY = . venv/bin/activate &&
 WS = scripts/whisper_server.sh
+# Two copies would both react to Caps Lock.
+NOT_RUNNING = ! pgrep -f '(^|/)[Pp]ython[0-9.]* -m cream_typer$$|/bin/cream-typer$$' >/dev/null \
+	|| { echo "❌ Cream Typer is already running — quit it first (tray → Quit)"; exit 1; }
 
-.PHONY: run app whisper whisper-start whisper-stop whisper-restart status logs doctor help \
+.PHONY: run run-whisper run-tiny app whisper whisper-start whisper-stop whisper-restart status logs doctor help \
         service-install service-uninstall setup install venv whisper-build whisper-model \
         lint fmt test clean distclean _venv
 
@@ -42,6 +49,14 @@ WS = scripts/whisper_server.sh
 run: _venv ## Start whisper-server if needed, then the app; quitting the app stops the server (default)
 	@$(WS) ensure
 	@trap '$(WS) release' EXIT; $(PY) $(APP_CMD)
+
+run-whisper: _venv ## The app on whisper.cpp (same as `make`, refuses to start a second copy)
+	@$(NOT_RUNNING)
+	@$(MAKE) -s run
+
+run-tiny: _venv $(TINY_FILES) ## The app on TinyASR (ru/en/uk): text at the cursor while you speak, network blocked
+	@$(NOT_RUNNING)
+	@$(PY) CREAM_TYPER_ENGINE=tiny sandbox-exec -f scripts/no-network.sb $(APP_CMD)
 
 app: _venv ## The app only — assumes whisper-server is already up
 	@$(PY) $(APP_CMD)
@@ -119,6 +134,18 @@ $(WHISPER_MODEL):
 	fi
 	@echo "📥 Downloading model $(WHISPER_MODEL_NAME) (~550 MB)…"
 	cd $(WHISPER_DIR) && bash ./models/download-ggml-model.sh $(WHISPER_MODEL_NAME)
+
+# TinyASR (GPL-3.0) is fetched and built on first `make run-tiny`, never committed.
+$(TINY_DIR)/build/libtinyasr.dylib:
+	@command -v cargo >/dev/null || { echo "❌ Rust is missing → https://rustup.rs"; exit 1; }
+	@test -d $(TINY_DIR)/tinyasr || git clone --depth 1 https://github.com/dkaraush/tinyasr.git $(TINY_DIR)/tinyasr
+	cd $(TINY_DIR)/tinyasr && cargo build --release --features c-api
+	@mkdir -p $(@D)
+	clang -dynamiclib -Wl,-all_load $(TINY_DIR)/tinyasr/target/release/libtinyasr.a -o $@
+
+$(TINY_DIR)/models/%:
+	@mkdir -p $(@D)
+	curl -fL -o $@.gz $(TINY_HF)/$*.gz && gunzip -f $@.gz
 
 ##@ Quality
 lint: ## ruff check + format check

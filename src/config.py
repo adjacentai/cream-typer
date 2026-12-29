@@ -18,6 +18,14 @@ SAMPLE_RATE = 16000  # whisper.cpp expects 16 kHz
 CHANNELS = 1
 CHUNK_SIZE = 1024
 
+# ── Engine ───────────────────────────────────────────────────────────────────
+# "whisper": the whole clip goes to the local whisper-server after you stop.
+# "tiny":    TinyASR inside this process, text while you speak (`make run-tiny`).
+ENGINE = os.environ.get("CREAM_TYPER_ENGINE", "whisper")
+if ENGINE not in ("whisper", "tiny"):
+    raise ValueError(f"CREAM_TYPER_ENGINE must be 'whisper' or 'tiny', not {ENGINE!r}")
+TINY_DIR = PROJECT_ROOT / "vendor" / "tiny"
+
 # ── Whisper.cpp server ───────────────────────────────────────────────────────
 # The Makefile exports WHISPER_HOST / WHISPER_PORT, so `make WHISPER_PORT=9000`
 # moves the server and this client together. WHISPER_URL wins if set outright.
@@ -107,6 +115,10 @@ MENU_MODES = [
 ]
 
 DEFAULT_MODE = "en"
+
+if ENGINE == "tiny":  # its model pack knows three languages and never translates
+    MENU_MODES = ["en", "uk", "ru"]
+    DEFAULT_MODE = "ru"
 
 # ── History ──────────────────────────────────────────────────────────────────
 # Every transcription is appended here *before* it is pasted, so a failed Cmd+V

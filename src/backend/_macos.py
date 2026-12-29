@@ -2,6 +2,7 @@
 
 - HotkeyListener: CGEventTap on Caps Lock (toggle by AlphaShift state change)
 - Paster:         pbcopy + Cmd+V simulation via CGEvent, restores previous clipboard
+- KeyTyper:       types live text at the cursor (TinyASR engine)
 - Tray:           rumps.App with «🌍 Languages» submenu
 """
 
@@ -9,6 +10,7 @@ import subprocess
 import time
 from collections.abc import Callable
 
+import AppKit
 import Quartz
 import rumps
 from PyObjCTools import AppHelper
@@ -121,6 +123,66 @@ class Paster:
 def open_file(path: str) -> None:
     """Open a file with its default app (TextEdit for .txt)."""
     subprocess.run(["open", path], check=False)
+
+
+# ── Live typing ──────────────────────────────────────────────────────────────
+_KEYCODE_BACKSPACE = 51
+_USER_INPUT = (
+    Quartz.kCGEventKeyDown,
+    Quartz.kCGEventLeftMouseDown,
+    Quartz.kCGEventRightMouseDown,
+)
+
+
+class KeyTyper:
+    """Types text at the cursor with synthetic key events; the clipboard is not involved.
+
+    Steps back as soon as the user presses a key, clicks or switches apps: the
+    cursor may be somewhere else by then, and a correction would erase their text.
+    """
+
+    CHUNK = 16  # one event carries at most 20 UTF-16 units
+    PAUSE = 0.004  # slower apps drop events that arrive back to back
+
+    def __init__(self):
+        self._before = None
+
+    @staticmethod
+    def _user_state() -> tuple:
+        # HID counters see hardware input only, not the session events posted below.
+        hid = Quartz.kCGEventSourceStateHIDSystemState
+        front = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+        return (
+            front.processIdentifier() if front else None,
+            *(Quartz.CGEventSourceCounterForEventType(hid, kind) for kind in _USER_INPUT),
+        )
+
+    def begin(self) -> None:
+        """Whatever has the cursor now is where the text goes."""
+        self._before = self._user_state()
+
+    def write(self, erase: int, text: str) -> bool:
+        """Erase that many characters, then type. False: the user took over, nothing more is typed."""
+        for _ in range(erase):
+            if not self._press(_KEYCODE_BACKSPACE):
+                return False
+        return all(
+            self._press(0, text[i : i + self.CHUNK]) for i in range(0, len(text), self.CHUNK)
+        )
+
+    def _press(self, keycode: int, text: str | None = None) -> bool:
+        if self._user_state() != self._before:
+            return False
+        source = Quartz.CGEventSourceCreate(Quartz.kCGEventSourceStatePrivate)
+        for down in (True, False):
+            event = Quartz.CGEventCreateKeyboardEvent(source, keycode, down)
+            Quartz.CGEventSetFlags(event, 0)  # Caps Lock is on while recording
+            if text is not None:
+                units = len(text.encode("utf-16-le")) // 2
+                Quartz.CGEventKeyboardSetUnicodeString(event, units, text)
+            Quartz.CGEventPost(Quartz.kCGSessionEventTap, event)
+        time.sleep(self.PAUSE)
+        return True
 
 
 # ── Tray ─────────────────────────────────────────────────────────────────────

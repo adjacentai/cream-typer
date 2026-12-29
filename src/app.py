@@ -4,6 +4,9 @@ Event flow:
   Caps Lock (tap 1) → start recording
   Caps Lock (tap 2) → stop → Whisper → clipboard → Cmd+V → restore clipboard
 
+With ENGINE="tiny" the text is typed at the cursor during recording
+(see tinyasr.py); only what could not be typed is pasted.
+
 Platform-specific adapters (hotkey, paste, tray) live in cream_typer.backend.
 """
 
@@ -11,16 +14,28 @@ import threading
 import time
 
 from . import history
-from .backend import HotkeyListener, Paster, Tray
-from .config import CHANNELS, DEFAULT_MODE, MENU_MODES, MODE_LABELS, SAMPLE_RATE, WHISPER_TIMEOUT
+from .backend import HotkeyListener, KeyTyper, Paster, Tray
+from .config import (
+    CHANNELS,
+    DEFAULT_MODE,
+    ENGINE,
+    MENU_MODES,
+    MODE_LABELS,
+    SAMPLE_RATE,
+    WHISPER_TIMEOUT,
+)
 from .recorder import AudioRecorder
+from .tinyasr import StreamRecorder
 from .transcriber import is_alive, transcribe
 
 
 class VoiceTyper:
     def __init__(self):
         self._mode = DEFAULT_MODE
-        self._recorder = AudioRecorder()
+        if ENGINE == "tiny":
+            self._recorder = StreamRecorder(lambda: self._mode, KeyTyper())
+        else:
+            self._recorder = AudioRecorder()
         self._paster = Paster()
         self._recording = False
         self._busy = False  # blocks re-entry while a transcription is in flight
@@ -37,7 +52,8 @@ class VoiceTyper:
         threading.Thread(target=listener.start, args=(self._on_toggle,), daemon=True).start()
 
         # Whisper-server health check at startup.
-        threading.Thread(target=self._check_whisper, daemon=True).start()
+        if ENGINE == "whisper":
+            threading.Thread(target=self._check_whisper, daemon=True).start()
 
     def run(self) -> None:
         self._tray.run()
@@ -72,7 +88,10 @@ class VoiceTyper:
             t0 = time.time()
             # Timeout grows with the clip: the fixed default is fine for a sentence,
             # not for a five-minute dictation.
-            text, err = transcribe(wav, mode=self._mode, timeout=WHISPER_TIMEOUT + audio_sec)
+            if isinstance(self._recorder, StreamRecorder):
+                text, err = self._recorder.result(wav, self._mode)
+            else:
+                text, err = transcribe(wav, mode=self._mode, timeout=WHISPER_TIMEOUT + audio_sec)
             dur = time.time() - t0
 
             if err:
@@ -87,7 +106,11 @@ class VoiceTyper:
 
             # Log first, paste second: a Cmd+V that lands nowhere must never lose text.
             history.append(text, mode=self._mode, audio_sec=audio_sec, took_sec=dur)
-            self._paster.paste_text(text)
+            to_paste = text
+            if isinstance(self._recorder, StreamRecorder):
+                to_paste = self._recorder.finish_typing(text)
+            if to_paste:
+                self._paster.paste_text(to_paste)
             preview = text[:40] + ("…" if len(text) > 40 else "")
             self._tray.set_status(f"✓ ({dur:.1f}s) {preview}")
             self._tray.set_title("🎙")

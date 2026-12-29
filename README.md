@@ -108,6 +108,7 @@ Quit the app (menu bar → Quit, or Ctrl+C) and the whisper-server that `make` s
 
 | Want | Run |
 |---|---|
+| Text typed at the cursor while you speak (TinyASR: ru / en / uk, no translation, network blocked; needs Rust) | `make run-tiny` — `make run-whisper` is the default engine |
 | Keep the model warm between app restarts | `KEEP_WHISPER=1 make` — or `make whisper-start` once, then plain `make` any time |
 | whisper-server always on, even after a reboot | `make service-install` (launchd agent; `make service-uninstall` removes it) |
 | See what's running | `make status` · `make doctor` · `make logs` |
@@ -156,6 +157,7 @@ cream_typer/
 │   ├── config.py          # constants and transcription modes
 │   ├── recorder.py        # sounddevice → WAV in memory (io.BytesIO)
 │   ├── transcriber.py     # HTTP client for the whisper.cpp server
+│   ├── tinyasr.py         # TinyASR engine: live recognition in-process (`make run-tiny`)
 │   ├── history.py         # append-only transcript log, written before the paste
 │   └── backend/           # platform adapters (hotkey / paste / tray)
 │       ├── __init__.py    # dispatch by sys.platform

@@ -10,12 +10,18 @@ Backends:
 import sys
 
 if sys.platform == "darwin":
-    from ._macos import HotkeyListener, Paster, Tray, open_file
+    from ._macos import HotkeyListener, KeyTyper, Paster, Tray, open_file
 elif sys.platform == "win32":
-    from ._windows import HotkeyListener, Paster, Tray, open_file  # type: ignore[no-redef]
+    from ._windows import (  # type: ignore[no-redef]
+        HotkeyListener,
+        KeyTyper,
+        Paster,
+        Tray,
+        open_file,
+    )
 elif sys.platform.startswith("linux"):
-    from ._linux import HotkeyListener, Paster, Tray, open_file  # type: ignore[no-redef]
+    from ._linux import HotkeyListener, KeyTyper, Paster, Tray, open_file  # type: ignore[no-redef]
 else:
     raise RuntimeError(f"Platform {sys.platform!r} is not supported yet. See ROADMAP.md.")
 
-__all__ = ["HotkeyListener", "Paster", "Tray", "open_file"]
+__all__ = ["HotkeyListener", "KeyTyper", "Paster", "Tray", "open_file"]
