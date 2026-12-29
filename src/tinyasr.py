@@ -7,7 +7,6 @@ downloads them). There is no server and no network code here.
 import ctypes
 import io
 import json
-import os
 import queue
 import re
 import threading
@@ -157,6 +156,14 @@ def _flat(text: str) -> str:
     return unicodedata.normalize("NFC", re.sub(r"\s+", " ", text)).strip()
 
 
+def _common_prefix(texts: list[str]) -> str:
+    low, high = min(texts), max(texts)  # every other string shares what these two share
+    for i, char in enumerate(low):
+        if char != high[i]:
+            return low[:i]
+    return low
+
+
 class LiveText:
     """Turns the changing hypothesis into keystrokes at the cursor.
 
@@ -187,7 +194,7 @@ class LiveText:
         if len(recent) == self.SETTLED and len(set(recent)) == 1:
             stable = recent[-1]  # a pause: the last word is complete
         else:
-            stable = os.path.commonprefix(recent[-self.STABLE :])
+            stable = _common_prefix(recent[-self.STABLE :])
             stable = stable[: max(stable.rfind(" "), 0)]  # whole words only
         if not self._typed.startswith(stable):
             self._change_to(stable)
@@ -205,7 +212,7 @@ class LiveText:
     def _change_to(self, text: str) -> bool:
         if not self._typed:
             self._typer.begin()  # until the first word the user may still be choosing the field
-        keep = len(os.path.commonprefix([self._typed, text]))
+        keep = len(_common_prefix([self._typed, text]))
         erase = len(self._typed) - keep
         self._typing = erase <= self.MAX_ERASE and self._typer.write(erase, text[keep:])
         if self._typing:
