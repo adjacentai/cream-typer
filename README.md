@@ -10,7 +10,7 @@
 
 **Tap Caps Lock, speak any language, get any other.** Whisper.cpp, no cloud, no GPU rental.
 
-
+No translation needed? [`make run-tiny`](#two-engines) types the words at your cursor **while you speak**.
 
 https://github.com/user-attachments/assets/18316366-6b6c-4c1a-9bf5-661285fe9c03
 
@@ -34,7 +34,7 @@ You speak in **any** language. Whatever language you picked in the menu bar — 
 
 This is something the native `task=translate` flag **can't do** on `large-v3-turbo` — that model was fine-tuned without translation data and the flag is broken. We sidestep it.
 
-**16 modes** in the menu bar: 15 target languages + the flagship `🌐 → English (from any)` shortcut. Click to switch, next dictation lands in the new language.
+**18 modes** in the menu bar: 17 target languages + the flagship `🌐 → English (from any)` shortcut. Click to switch, next dictation lands in the new language.
 
 ---
 
@@ -55,16 +55,33 @@ Caps Lock (tap)  →  🎙️ recording…
 Caps Lock (tap)  →  whisper.cpp (localhost:8080)  →  clipboard  →  Cmd+V
 ```
 
-Tap **Caps Lock** → speak → tap again → text appears at your cursor in **any app**: Slack, Notes, VS Code, your browser, terminal. The previous clipboard contents are saved and restored automatically.
+Tap **Caps Lock** → speak → tap again → text appears at your cursor: Slack, Notes, VS Code, your browser, terminal. Text that was on the clipboard is put back afterwards (images and files are not).
 
 | Stage | What happens |
 |---|---|
 | **Hotkey** | Caps Lock (keycode 57) via Quartz CGEventTap. Toggle: 1st tap starts, 2nd tap stops. Doesn't block input to other applications. |
 | **Capture** | `sounddevice` at 16 kHz mono float32. WAV stays in memory (`io.BytesIO`) — never written to disk. |
 | **STT** | `POST` to `localhost:8080/inference` (whisper.cpp). The `large-v3-turbo-q5_0` model runs on Metal GPU. |
-| **Paste** | `pbcopy` + Cmd+V via CGEvent. The previous clipboard is saved and restored. |
+| **Paste** | `pbcopy` + Cmd+V via CGEvent. The previous clipboard text is restored. |
 
-**Latency:** ~0.3-0.5 s for 10 s of speech on Apple Silicon (Metal GPU). **Privacy:** zero network egress — audio never leaves your Mac. **Cost:** zero — model is downloaded once (~550 MB), inference is free forever.
+**Latency:** ~0.3-0.5 s for 10 s of speech on Apple Silicon (Metal GPU). **Cost:** zero — model is downloaded once (~550 MB), inference is free forever.
+
+### Two engines
+
+| | `make` (whisper.cpp) | `make run-tiny` ([TinyASR](https://github.com/dkaraush/tinyasr)) |
+|---|---|---|
+| Text appears | after the second tap | while you speak |
+| Languages | 17, translates between them | Russian, English, Ukrainian; no translation |
+| Runs | in a local whisper-server, on the GPU | inside the app, on the CPU |
+| Network | localhost only | blocked by a macOS sandbox, localhost included |
+
+With TinyASR a word is typed once the recognizer has settled on it, and the last one about a second after you pause; now and then a word is corrected in place. Press a key, click or switch apps and the typing stops, so your own text is never erased. Recording goes on, and the second tap pastes the rest at the cursor.
+
+### Privacy
+
+- Audio is processed on your Mac and is never written to disk. The network is used only to download dependencies and models during setup.
+- **Every transcription is saved as plain text** in `transcripts.txt` in the project folder (gitignored), so a failed paste never loses it. Delete the file whenever you like, or turn it off with `CREAM_TYPER_HISTORY= make`.
+- The app records only between the two Caps Lock taps; 🔴 in the menu bar means the microphone is on.
 
 **Platform:** macOS (Apple Silicon flagship; Intel Mac works without Metal). Windows / Linux backends — TBD.
 
@@ -75,7 +92,8 @@ Tap **Caps Lock** → speak → tap again → text appears at your cursor in **a
 Requires Python 3.10+, `cmake`, and `git`. Everything else (whisper.cpp + the model) is installed by one command:
 
 ```bash
-cd cream_typer
+git clone https://github.com/adjacentai/cream-typer.git
+cd cream-typer
 make setup
 ```
 
@@ -94,6 +112,8 @@ WHISPER_SERVER=/path/to/whisper-server WHISPER_MODEL=/path/to/ggml.bin make
 
 Subtargets if something specific failed: `make install`, `make whisper-build`, `make whisper-model`. Full wipe — `make distclean`.
 
+**Only want TinyASR?** Install [Rust](https://rustup.rs), then `make install && make run-tiny`. The first run downloads the models (~35 MB) and builds the engine; whisper.cpp is not needed.
+
 ---
 
 ## Run
@@ -108,7 +128,7 @@ Quit the app (menu bar → Quit, or Ctrl+C) and the whisper-server that `make` s
 
 | Want | Run |
 |---|---|
-| Text typed at the cursor while you speak (TinyASR: ru / en / uk, no translation, network blocked; needs Rust) | `make run-tiny` — `make run-whisper` is the default engine |
+| Text typed while you speak ([TinyASR](#two-engines), needs Rust) | `make run-tiny` |
 | Keep the model warm between app restarts | `KEEP_WHISPER=1 make` — or `make whisper-start` once, then plain `make` any time |
 | whisper-server always on, even after a reboot | `make service-install` (launchd agent; `make service-uninstall` removes it) |
 | See what's running | `make status` · `make doctor` · `make logs` |
@@ -138,7 +158,7 @@ CI runs the same commands on every PR (see [.github/workflows/ci.yml](.github/wo
 |---|---|---|
 | **Input Monitoring** | Settings → Privacy → Input Monitoring | CGEventTap (Caps Lock interception) |
 | **Microphone** | Settings → Privacy → Microphone | Audio capture |
-| **Accessibility** | Settings → Privacy → Accessibility | CGEventPost (Cmd+V simulation) |
+| **Accessibility** | Settings → Privacy → Accessibility | CGEventPost (Cmd+V and live typing) |
 
 Add **Terminal** (or iTerm) — not Python itself — since the app inherits permissions from its parent.
 
@@ -162,14 +182,13 @@ cream_typer/
 │   └── backend/           # platform adapters (hotkey / paste / tray)
 │       ├── __init__.py    # dispatch by sys.platform
 │       ├── _base.py       # Protocol contracts for contributors
-│       ├── _macos.py      # Quartz CGEventTap + Cmd+V + rumps  ✅
-│       ├── _windows.py    # pynput + pystray                   🚧 TBD
-│       └── _linux.py      # pynput + pystray (X11)             🚧 TBD
-├── tests/                 # pytest smoke + transcriber mocks
+│       └── _macos.py      # Quartz CGEventTap + Cmd+V + live typing + rumps
+├── tests/                 # pytest, no microphone or models needed
 ├── scripts/
+│   ├── no-network.sb      # sandbox profile for `make run-tiny`
 │   └── whisper_server.sh  # whisper-server lifecycle: start / stop / status / launchd (driven by the Makefile)
 ├── .github/
-│   ├── workflows/ci.yml   # lint + tests on macOS
+│   ├── workflows/ci.yml   # lint, tests on macOS
 │   ├── ISSUE_TEMPLATE/    # bug / feature
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── pyproject.toml         # build / deps / ruff / pytest config
@@ -213,6 +232,7 @@ WHISPER_URL    = "http://127.0.0.1:8080/inference"  # or env WHISPER_URL / WHISP
 DEFAULT_MODE   = "en"            # "en" / "ru" / "translate" / "uk" / ...
 MIN_RECORDING_SEC = 0.3          # shorter taps are ignored
 HISTORY_FILE   = "<project>/transcripts.txt"  # or env CREAM_TYPER_HISTORY; "" disables
+ENGINE         = "whisper"       # or env CREAM_TYPER_ENGINE=tiny (`make run-tiny` sets it)
 CLIPBOARD_RESTORE_DELAY = 0.15   # delay before the previous clipboard is restored
 ```
 
@@ -227,8 +247,9 @@ The whisper-server's default language lives in the [Makefile](Makefile) under `W
 | Hotkey doesn't fire | No Input Monitoring permission | Settings → Privacy → Input Monitoring → Terminal |
 | Text isn't pasted | No Accessibility permission, or the focused app ignored Cmd+V | Settings → Privacy → Accessibility → Terminal. The text itself is safe in menu bar → 📜 History |
 | `⚠️ Whisper not running` in the menu | Server isn't up | `make whisper-start` — or quit and launch with plain `make`, which starts it for you |
-| Empty transcription / `⚠️ Silence` | Too quiet, or shorter than `MIN_RECORDING_SEC` | Speak louder / hold the tap longer than 0.3s |
-| `⚠️ Too short` | Caps Lock tap shorter than `MIN_RECORDING_SEC` | Hold longer — this guards against accidental taps |
+| Empty transcription / `⚠️ Silence` | Too quiet, or shorter than `MIN_RECORDING_SEC` | Speak louder / leave more than 0.3 s between the taps |
+| `⚠️ Too short` | The two taps were less than `MIN_RECORDING_SEC` apart | Speak, then tap again — this guards against accidental taps |
+| Live typing stopped halfway (TinyASR) | You pressed a key, clicked or switched apps | By design. Tap Caps Lock and the rest is pasted at the cursor |
 | Double-fire on Shift+Caps | macOS clears AlphaShift on shift+caps | Already handled in [src/backend/_macos.py](src/backend/_macos.py) — events with Shift are ignored |
 | Wrong output language | Wrong mode active | Menu bar → 🌍 Languages → pick the right one |
 
@@ -240,7 +261,7 @@ The space is crowded; here's what I'd pick depending on what you need:
 
 | Project | Stack | Hotkey | Backend | Notable |
 |---|---|---|---|---|
-| **cream_typer** *(this)* | Python + rumps | **Caps Lock toggle** | whisper.cpp HTTP | On-the-fly translation by swapping `language` instead of `translate=true` |
+| **cream_typer** *(this)* | Python + rumps | **Caps Lock toggle** | whisper.cpp HTTP or TinyASR | On-the-fly translation by swapping `language` instead of `translate=true` |
 | [foges/whisper-dictation](https://github.com/foges/whisper-dictation) | Python + rumps | Cmd+Option (toggle) | openai-whisper (PyTorch) | The well-known reference — but it loads the model into RAM every time |
 | [pindrop](https://github.com/watzon/pindrop) | Swift native | hold-to-talk | WhisperKit (Core ML) | Fully native, the best perf/battery story |
 | [vocamac](https://github.com/jatinkrmalik/vocamac) | Swift | hold-to-talk | WhisperKit | Tiny model bundled in the box, works out of the box |
@@ -253,7 +274,7 @@ The space is crowded; here's what I'd pick depending on what you need:
 - You want a toggle (tap-talk-tap) instead of holding a key.
 - You already have a whisper.cpp build and don't want yet another process bundled.
 - You want dictation in any language with auto-translation to English (and back).
-- You care about codebase size — this is ~300 lines, the whole thing reads in 10 minutes.
+- You care about codebase size — about 1,000 lines of Python, comments included.
 
 **Pick something else when:**
 - You want a native macOS app without Python and cmake → [pindrop](https://github.com/watzon/pindrop) or [vocamac](https://github.com/jatinkrmalik/vocamac).
@@ -268,6 +289,7 @@ This project stands on the shoulders of others:
 
 - **[ggerganov/whisper.cpp](https://github.com/ggerganov/whisper.cpp)** — the C++ inference engine that makes local Whisper fast enough on consumer hardware. The entire reason this project is possible.
 - **[OpenAI Whisper](https://github.com/openai/whisper)** — the speech-recognition model architecture and the language-agnostic encoder we exploit for translation.
+- **[TinyASR](https://github.com/dkaraush/tinyasr)** — the small streaming recognizer from Telegram behind `make run-tiny` (Apache-2.0; downloaded and built on your machine, not bundled).
 - **[rumps](https://github.com/jaredks/rumps)** — Pythonic macOS menu-bar bindings.
 - The dictation OSS scene — [foges/whisper-dictation](https://github.com/foges/whisper-dictation), [pindrop](https://github.com/watzon/pindrop), [open-wispr](https://github.com/human37/open-wispr), [vocamac](https://github.com/jatinkrmalik/vocamac) — for showing the path.
 

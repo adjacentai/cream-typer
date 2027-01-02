@@ -2,7 +2,7 @@
 
 Concrete implementations live in _macos.py / _windows.py / _linux.py.
 This file is type-hint and documentation glue — read it before writing a new
-backend (see ROADMAP.md).
+backend (see CONTRIBUTING.md).
 """
 
 from collections.abc import Callable

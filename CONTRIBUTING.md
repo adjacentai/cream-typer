@@ -22,10 +22,11 @@ make test     # pytest
 
 CI runs all of these on every PR. To catch everything locally in one go — `make lint test`.
 
-## Architecture in two sentences
+## Architecture
 
 - **`src/app.py`** — business logic. Knows nothing about macOS / Windows.
 - **`src/backend/`** — platform adapters. Each backend implements the Protocol classes from `_base.py` (`HotkeyBackend`, `PasteBackend`, `TrayBackend`).
+- **`src/transcriber.py`** / **`src/tinyasr.py`** — the two engines: whisper-server client and in-process TinyASR.
 - **`src/config.py`** — every constant (hotkey, sample rate, language modes).
 
 ## Adding a new backend (Windows / Linux / etc.)
