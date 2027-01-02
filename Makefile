@@ -28,7 +28,7 @@ KEEP_WHISPER       ?= 0
 RUN_DIR            ?= .run
 TINY_DIR            = vendor/tiny
 # Pinned to the versions this app was tested with.
-TINY_COMMIT        ?= 39021c5372df3d311c9968583c60331e03ab097b
+TINY_COMMIT        ?= 82df8aaa266baacd80f54f80459028dd24e55b31
 TINY_HF            ?= https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models
 TINY_FILES          = $(TINY_DIR)/build/libtinyasr.dylib $(addprefix $(TINY_DIR)/models/,en-ru-uk.tzf silero_vad.onnx tinypar.tpar)
 APP_CMD            ?= python -m cream_typer
@@ -137,14 +137,25 @@ $(WHISPER_MODEL):
 	@echo "📥 Downloading model $(WHISPER_MODEL_NAME) (~550 MB)…"
 	cd $(WHISPER_DIR) && bash ./models/download-ggml-model.sh $(WHISPER_MODEL_NAME)
 
-# TinyASR (GPL-3.0) is fetched and built on first `make run-tiny`, never committed.
-$(TINY_DIR)/build/libtinyasr.dylib:
+# TinyASR (Apache-2.0) is fetched and built on first `make run-tiny`, never committed.
+# A new TINY_COMMIT means a new stamp file, hence a rebuild.
+TINY_STAMP = $(TINY_DIR)/build/source-$(TINY_COMMIT)
+
+$(TINY_STAMP):
 	@command -v cargo >/dev/null || { echo "❌ Rust is missing → https://rustup.rs"; exit 1; }
-	git init -q $(TINY_DIR)/tinyasr
-	cd $(TINY_DIR)/tinyasr && git fetch -q --depth 1 https://github.com/dkaraush/tinyasr.git $(TINY_COMMIT) && git checkout -q FETCH_HEAD
+	@echo "📥 Fetching TinyASR $(TINY_COMMIT)…"
+	@mkdir -p $(@D) && git init -q $(TINY_DIR)/tinyasr
+	@# the repo also carries ~1 GB of models we do not use
+	cd $(TINY_DIR)/tinyasr && git sparse-checkout set --no-cone '/*' '!/models/' \
+		&& git fetch -q --depth 1 --filter=blob:none https://github.com/dkaraush/tinyasr.git $(TINY_COMMIT) \
+		&& git checkout -q FETCH_HEAD
+	@rm -f $(@D)/source-* && touch $@
+
+# Built aside and moved: overwriting the library in place would crash a running app.
+$(TINY_DIR)/build/libtinyasr.dylib: $(TINY_STAMP)
 	cd $(TINY_DIR)/tinyasr && cargo build --release --features c-api
-	@mkdir -p $(@D)
-	clang -dynamiclib -Wl,-all_load $(TINY_DIR)/tinyasr/target/release/libtinyasr.a -o $@
+	clang -dynamiclib -Wl,-all_load $(TINY_DIR)/tinyasr/target/release/libtinyasr.a -install_name libtinyasr.dylib -o $@.new
+	@mv -f $@.new $@
 
 $(TINY_DIR)/models/%:
 	@mkdir -p $(@D)
