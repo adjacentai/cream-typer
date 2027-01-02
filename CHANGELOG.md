@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] — 2027-01-02
+
 ### Fixed
 - Crash (`Abort trap: 6` / NSException) when the transcription "too short" branch fired. Tray UI updates (`set_title`, `set_status`, checkmark refresh) were happening on background threads (CGEventTap CFRunLoop, `_finish` daemon, whisper health check); AppKit requires `NSStatusItem` / `NSMenuItem` mutations on the main thread. Now wrapped in `PyObjCTools.AppHelper.callAfter`.
 
@@ -16,19 +18,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 - `scripts/whisper_server.sh` — whisper-server lifecycle: `start` / `stop` / `restart` / `status` / `wait` / `ensure` / `release` / `logs`, plus `install-service` / `uninstall-service` for a launchd agent that keeps the server up across logins. The server is started in its own session so a Ctrl+C in the launching terminal can't take it down.
 - Makefile targets: `status`, `logs`, `doctor`, `help`, `app`, `whisper-start` / `whisper-stop` / `whisper-restart`, `service-install` / `service-uninstall`. Every target is self-documented via `make help`.
 - `WHISPER_URL` (or `WHISPER_HOST` + `WHISPER_PORT`) can be set in the environment; the Makefile exports them so `make WHISPER_PORT=9000` moves the server and the client together.
-- Platform abstraction layer (`src/backend/`) with Protocol contracts.
-- pyproject.toml, ruff config, pytest config.
-- LICENSE (MIT), CONTRIBUTING, CHANGELOG.
-- GitHub Actions CI: lint + smoke imports on macOS.
-- «🌍 Languages» submenu with 17 languages (Thai and Vietnamese added; total 18 modes including the flagship `→ English` shortcut).
 
 ### Changed
 - The whisper request timeout now grows with the clip (`WHISPER_TIMEOUT` + audio seconds). A fixed 30 s was enough for a sentence but not for a five-minute dictation.
 - `make run` (the default target) now manages whisper-server itself; the two-terminal `make whisper` + `make run` flow is no longer needed (`make whisper` still runs the server in the foreground). The "Whisper not running" hints point at `make whisper-start`.
 - Runtime state (pidfile, logs) lives in `.run/` (gitignored; `RUN_DIR` to override).
-- Project restructure: source moved into `src/`, mapped to the `cream_typer` package via setuptools `package-dir`.
-- Install via `pip install -e .[macos,dev]` instead of a raw `requirements.txt`.
-- All UI strings, comments, and documentation translated to English (language picker labels remain as endonyms).
 
 ## [0.1.0] — 2026-04-26
 
@@ -39,3 +33,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 - Bidirectional translation by swapping `language` (sidesteps the broken `task=translate` on large-v3-turbo).
 - Previous clipboard contents are saved and restored after Cmd+V.
 - `make setup` — clones, builds whisper.cpp, and downloads the model in a single command.
+- Platform abstraction layer (`src/backend/`) with Protocol contracts.
+- pyproject.toml, ruff config, pytest config.
+- LICENSE (MIT), CONTRIBUTING, CHANGELOG.
+- GitHub Actions CI: lint + smoke imports on macOS.
+- «🌍 Languages» submenu with 17 languages (Thai and Vietnamese added; total 18 modes including the flagship `→ English` shortcut).
+
+### Changed
+- Project restructure: source moved into `src/`, mapped to the `cream_typer` package via setuptools `package-dir`.
+- Install via `pip install -e .[macos,dev]` instead of a raw `requirements.txt`.
+- All UI strings, comments, and documentation translated to English (language picker labels remain as endonyms).

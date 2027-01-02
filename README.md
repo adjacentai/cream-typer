@@ -75,7 +75,7 @@ Tap **Caps Lock** → speak → tap again → text appears at your cursor: Slack
 | Runs | in a local whisper-server, on the GPU | inside the app, on the CPU |
 | Network | localhost only | blocked by a macOS sandbox, localhost included |
 
-With TinyASR a word is typed once the recognizer has settled on it, and the last one about a second after you pause; now and then a word is corrected in place. Press a key, click or switch apps and the typing stops, so your own text is never erased. Recording goes on, and the second tap pastes the rest at the cursor.
+TinyASR starts in Russian; switch in the menu bar → 🌍 Languages. A word is typed once the recognizer has settled on it, and the last one about a second after you pause; now and then a word is corrected in place. Press a key, click or switch apps and the typing stops, so your own text is never erased. Recording goes on, and the second tap pastes the rest at the cursor.
 
 ### Privacy
 
@@ -89,7 +89,7 @@ With TinyASR a word is typed once the recognizer has settled on it, and the last
 
 ## Install
 
-Requires Python 3.10+, `cmake`, and `git`. Everything else (whisper.cpp + the model) is installed by one command:
+Requires Python 3.10+ (check `python3 --version`: Apple's own is often 3.9), `cmake`, and Apple's Command Line Tools (`xcode-select --install`). Everything else (whisper.cpp + the model) is installed by one command:
 
 ```bash
 git clone https://github.com/adjacentai/cream-typer.git
@@ -112,7 +112,7 @@ WHISPER_SERVER=/path/to/whisper-server WHISPER_MODEL=/path/to/ggml.bin make
 
 Subtargets if something specific failed: `make install`, `make whisper-build`, `make whisper-model`. Full wipe — `make distclean`.
 
-**Only want TinyASR?** Install [Rust](https://rustup.rs), then `make install && make run-tiny`. The first run downloads the models (~35 MB) and builds the engine; whisper.cpp is not needed.
+**Only want TinyASR?** Install [Rust](https://rustup.rs) 1.85+, then `make install && make run-tiny`. The first run downloads the models (~35 MB) and builds the engine; whisper.cpp is not needed.
 
 ---
 
